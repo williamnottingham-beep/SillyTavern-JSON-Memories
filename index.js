@@ -22,7 +22,7 @@ const CHAT_LORE_METADATA_KEY = 'world_info';
 const DEFAULT_SETTINGS = Object.freeze({
   autoCreateLorebook: true,
   lorebookNameTemplate: 'LTM - {{char}} - {{chat}}',
-  entryConstant: false,
+  entryState: 'vectorized',
 });
 
 function getSettings() {
@@ -280,10 +280,12 @@ async function importJsonToLorebook(rawText) {
       return false;
     }
 
+const entryState = settings.entryState || 'vectorized';
     newEntry.comment = item.title;
     newEntry.content = item.content;
     newEntry.key = item.keywords;
-    newEntry.constant = Boolean(settings.entryConstant);
+    newEntry.constant = entryState === 'constant';
+    newEntry.vectorized = entryState === 'vectorized';
     newEntry.disable = false;
 
     createdCount += 1;
@@ -312,36 +314,32 @@ function refreshStatusUI() {
   }
 }
 
-async function openQuickPastePopup() {
-  const boundBook = getBoundChatLorebook();
-  const targetLabel = boundBook
-    ? `Target Lorebook: <strong>${boundBook}</strong>`
-    : `Target Lorebook: <em>None bound (will create "${buildUniqueLorebookName()}")</em>`;
+function openFullExtensionMenu() {
+  // Close the wand popup menu
+  $('#extensionsMenu').hide();
 
-  const html = $(`
-    <div class="jlp-popup-body">
-      <h3>Quick JSON Lore Entry</h3>
-      <div>${targetLabel}</div>
-      <textarea
-        id="jlp_popup_json_input"
-        class="text_pole jlp-textarea"
-        placeholder='{\n  "title": "Entry Title",\n  "content": "Lorebook entry content...",\n  "keywords": ["keyword1", "keyword2", "keyword3"]\n}'
-      ></textarea>
-    </div>
-  `);
-
-  const confirmed = await callGenericPopup(html, POPUP_TYPE.CONFIRM, '', {
-    okButton: 'Add Lorebook Entry',
-    cancelButton: 'Cancel',
-    wide: true,
-  });
-
-  if (!confirmed) {
-    return;
+  // Open the top Extensions drawer if it is currently closed
+  const $extensionsDrawer = $('#rm_extensions_block');
+  if ($extensionsDrawer.length && $extensionsDrawer.hasClass('closedDrawer')) {
+    $('#extensions-settings-button .drawer-toggle').trigger('click');
   }
 
-  const rawText = html.find('#jlp_popup_json_input').val();
-  await importJsonToLorebook(rawText);
+  // Expand the JSON Lore Paste panel and scroll straight to it
+  setTimeout(() => {
+    const $container = $('#jlp_settings_container');
+    if (!$container.length) {
+      return;
+    }
+
+    const $content = $container.find('.inline-drawer-content');
+    if ($content.length && !$content.is(':visible')) {
+      $container.find('.inline-drawer-toggle').trigger('click');
+    }
+
+    setTimeout(() => {
+      $container[0].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 220);
+  }, 220);
 }
 
 function addWandMenuButton() {
@@ -349,13 +347,13 @@ function addWandMenuButton() {
     return;
   }
   const buttonHtml = `
-    <div id="jlp_wand_button" class="list-group-item flex-container flexGap5" title="Paste JSON to create a chat lorebook entry">
+    <div id="jlp_wand_button" class="list-group-item flex-container flexGap5" title="Open the full JSON Lore Paste menu">
       <div class="fa-solid fa-file-code extensionsMenuExtensionButton"></div>
       <span>JSON Lore Paste</span>
     </div>
   `;
   $('#extensionsMenu').append(buttonHtml);
-  $('#jlp_wand_button').on('click', openQuickPastePopup);
+  $('#jlp_wand_button').on('click', openFullExtensionMenu);
 }
 
 jQuery(async () => {
@@ -370,10 +368,10 @@ jQuery(async () => {
       saveSettingsDebounced();
     });
 
-  $('#jlp_entry_constant')
-    .prop('checked', settings.entryConstant)
+  $('#jlp_entry_state')
+    .val(settings.entryState)
     .on('change', function () {
-      settings.entryConstant = $(this).prop('checked');
+      settings.entryState = $(this).val();
       saveSettingsDebounced();
     });
 
