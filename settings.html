@@ -1,0 +1,73 @@
+<div id="jlp_settings_container" class="jlp-extension-settings">
+  <div class="inline-drawer">
+    <div class="inline-drawer-toggle inline-drawer-header">
+      <b>JSON Lore Paste</b>
+      <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+    </div>
+
+    <div class="inline-drawer-content">
+      <div class="jlp-section">
+        <div class="jlp-status-row">
+          <span class="jlp-label">Active Chat Lorebook:</span>
+          <span id="jlp_active_book" class="jlp-badge">None</span>
+        </div>
+        <div class="jlp-preview-row">
+          <small>Next auto-created name: <code id="jlp_name_preview">-</code></small>
+        </div>
+      </div>
+
+      <div class="jlp-section">
+        <label class="checkbox_label" for="jlp_auto_create">
+          <input id="jlp_auto_create" type="checkbox" />
+          <span>Auto-create chat lorebook if none is bound</span>
+        </label>
+
+        <label for="jlp_name_template" class="jlp-field-label">
+          Lorebook Naming Template
+          <small class="jlp-hint">Placeholders: <code>{{char}}</code>, <code>{{user}}</code>, <code>{{chat}}</code></small>
+        </label>
+        <input
+          id="jlp_name_template"
+          type="text"
+          class="text_pole"
+          placeholder="LTM - {{char}} - {{chat}}"
+        />
+
+        <div class="jlp-actions-row">
+          <button id="jlp_create_bind_btn" type="button" class="menu_button">
+            <i class="fa-solid fa-book-medical"></i>
+            <span>Create &amp; Bind Chat Lorebook</span>
+          </button>
+        </div>
+      </div>
+
+      <hr />
+
+      <div class="jlp-section">
+        <label class="checkbox_label" for="jlp_entry_constant" title="If checked, newly pasted entries will be set to Constant (always active) instead of keyword-triggered.">
+          <input id="jlp_entry_constant" type="checkbox" />
+          <span>Mark new entries as Constant (blue dot)</span>
+        </label>
+
+        <label for="jlp_json_input" class="jlp-field-label">Paste Entry JSON</label>
+        <textarea
+          id="jlp_json_input"
+          class="text_pole textarea_compact jlp-textarea"
+          rows="7"
+          placeholder='{&#10;  "title": "Entry Title",&#10;  "content": "Lorebook entry content...",&#10;  "keywords": ["keyword1", "keyword2", "keyword3"]&#10;}'
+        ></textarea>
+
+        <div class="jlp-actions-row">
+          <button id="jlp_add_entry_btn" type="button" class="menu_button">
+            <i class="fa-solid fa-plus"></i>
+            <span>Add Lorebook Entry</span>
+          </button>
+          <button id="jlp_clear_input_btn" type="button" class="menu_button">
+            <i class="fa-solid fa-eraser"></i>
+            <span>Clear</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
