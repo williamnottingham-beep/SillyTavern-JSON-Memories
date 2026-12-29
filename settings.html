@@ -44,10 +44,15 @@
       <hr />
 
       <div class="jlp-section">
-        <label class="checkbox_label" for="jlp_entry_constant" title="If checked, newly pasted entries will be set to Constant (always active) instead of keyword-triggered.">
-          <input id="jlp_entry_constant" type="checkbox" />
-          <span>Mark new entries as Constant (blue dot)</span>
+        <label for="jlp_entry_state" class="jlp-field-label">
+          Default Entry Mode
+          <small class="jlp-hint">Choose how newly created lorebook entries are triggered.</small>
         </label>
+        <select id="jlp_entry_state" class="text_pole">
+          <option value="vectorized">Vectorized (Default - purple chain)</option>
+          <option value="constant">Constant (Blue dot - always active)</option>
+          <option value="normal">Normal / Selective (Green dot - keyword-triggered)</option>
+        </select>
 
         <label for="jlp_json_input" class="jlp-field-label">Paste Entry JSON</label>
         <textarea
