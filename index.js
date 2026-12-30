@@ -1,6 +1,8 @@
 import {
   saveMetadata,
   saveSettingsDebounced,
+  saveChatConditional,
+  updateMessageBlock,
   eventSource,
   event_types,
 } from '../../../../script.js';
@@ -21,9 +23,12 @@ const CHAT_LORE_METADATA_KEY = 'world_info';
 
 const DEFAULT_SETTINGS = Object.freeze({
   autoCreateLorebook: true,
+  autoExtractFromMessages: true,
   lorebookNameTemplate: 'LTM - {{char}} - {{chat}}',
   entryState: 'vectorized',
 });
+
+const processingMessages = new Set();
 
 function getSettings() {
   if (!extension_settings[MODULE_NAME]) {
@@ -247,12 +252,8 @@ function parseEntryJsonInput(rawText) {
   });
 }
 
-async function importJsonToLorebook(rawText) {
-  let entriesToAdd;
-  try {
-    entriesToAdd = parseEntryJsonInput(rawText);
-  } catch (err) {
-    toastr.error(err.message);
+async function addEntriesToLorebook(entriesToAdd) {
+  if (!Array.isArray(entriesToAdd) || entriesToAdd.length === 0) {
     return false;
   }
 
@@ -280,7 +281,7 @@ async function importJsonToLorebook(rawText) {
       return false;
     }
 
-const entryState = settings.entryState || 'vectorized';
+    const entryState = settings.entryState || 'vectorized';
     newEntry.comment = item.title;
     newEntry.content = item.content;
     newEntry.key = item.keywords;
@@ -297,6 +298,216 @@ const entryState = settings.entryState || 'vectorized';
 
   toastr.success(`Added ${createdCount} ${createdCount === 1 ? 'entry' : 'entries'} to "${bookName}".`);
   return true;
+}
+
+async function importJsonToLorebook(rawText) {
+  let entriesToAdd;
+  try {
+    entriesToAdd = parseEntryJsonInput(rawText);
+  } catch (err) {
+    toastr.error(err.message);
+    return false;
+  }
+
+  return await addEntriesToLorebook(entriesToAdd);
+}
+
+function extractLoreBlocksFromText(text) {
+  const source = String(text || '');
+  const fenceRegex = /```json\b\s*([\s\S]*?)```/gi;
+  const entries = [];
+  const rangesToRemove = [];
+
+  let match;
+  while ((match = fenceRegex.exec(source)) !== null) {
+    const inner = match[1].trim();
+    if (!inner) {
+      continue;
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(inner);
+    } catch {
+      continue;
+    }
+
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    if (items.length === 0) {
+      continue;
+    }
+
+    const blockEntries = [];
+    let allValid = true;
+    for (const item of items) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        allValid = false;
+        break;
+      }
+      const hasLoreShape = 'title' in item || 'keywords' in item;
+      const content = typeof item.content === 'string' ? item.content.trim() : '';
+      if (!hasLoreShape || !content) {
+        allValid = false;
+        break;
+      }
+      const title = typeof item.title === 'string' ? item.title.trim() : '';
+      const keywords = normalizeKeywords(item.keywords);
+      blockEntries.push({
+        title: title || keywords.join(', ').slice(0, 100) || 'Untitled Entry',
+        content,
+        keywords,
+      });
+    }
+
+    if (allValid && blockEntries.length > 0) {
+      entries.push(...blockEntries);
+      rangesToRemove.push({
+        start: match.index,
+        end: match.index + match[0].length,
+      });
+    }
+  }
+
+  return { entries, rangesToRemove };
+}
+
+function stripRangesCleanly(text, rangesToRemove) {
+  let result = String(text || '');
+
+  for (let i = rangesToRemove.length - 1; i >= 0; i -= 1) {
+    const { start, end } = rangesToRemove[i];
+
+    let s = start;
+    while (s > 0 && (result[s - 1] === ' ' || result[s - 1] === '\t')) {
+      s -= 1;
+    }
+    if (s > 0 && result[s - 1] !== '\n' && result[s - 1] !== '\r') {
+      s = start;
+    }
+
+    let e = end;
+    while (e < result.length && (result[e] === ' ' || result[e] === '\t')) {
+      e += 1;
+    }
+    if (e < result.length && result[e] === '\r') {
+      e += 1;
+    }
+    if (e < result.length && result[e] === '\n') {
+      e += 1;
+    }
+
+    const before = result.slice(0, s);
+    let after = result.slice(e);
+
+    const beforeMatch = before.match(/(?:\r?\n)+$/);
+    const afterMatch = after.match(/^(?:\r?\n)+/);
+    const nlBefore = beforeMatch ? (beforeMatch[0].match(/\r?\n/g) || []).length : 0;
+    const nlAfter = afterMatch ? (afterMatch[0].match(/\r?\n/g) || []).length : 0;
+
+    if (nlBefore + nlAfter > 2) {
+      const toStrip = Math.min(nlAfter, nlBefore + nlAfter - 2);
+      for (let k = 0; k < toStrip; k += 1) {
+        after = after.replace(/^\r?\n/, '');
+      }
+    }
+
+    result = before + after;
+  }
+
+  result = result.replace(/^(?:[ \t]*\r?\n)+/, '');
+  result = result.replace(/(?:\r?\n[ \t]*)+$/, '');
+  return result;
+}
+
+function getLastAiMessageId() {
+  const { chat } = getContextSafe();
+  if (!Array.isArray(chat)) {
+    return -1;
+  }
+  for (let i = chat.length - 1; i >= 0; i -= 1) {
+    const msg = chat[i];
+    if (msg && !msg.is_user && !msg.is_system && typeof msg.mes === 'string') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+async function extractLoreFromMessage(messageId, { silentIfNone = false } = {}) {
+  const context = getContextSafe();
+  const chat = context.chat;
+  if (!Array.isArray(chat) || messageId == null || messageId < 0 || messageId >= chat.length) {
+    if (!silentIfNone) {
+      toastr.warning('No valid AI message found to extract from.');
+    }
+    return false;
+  }
+
+  const message = chat[messageId];
+  if (!message || message.is_user || message.is_system || typeof message.mes !== 'string') {
+    if (!silentIfNone) {
+      toastr.warning('No valid AI message found to extract from.');
+    }
+    return false;
+  }
+
+  const lockKey = `${getActiveCharName(context)}:${getActiveChatIdentifier(context)}:${messageId}`;
+  if (processingMessages.has(lockKey)) {
+    return false;
+  }
+
+  const { entries, rangesToRemove } = extractLoreBlocksFromText(message.mes);
+  if (entries.length === 0 || rangesToRemove.length === 0) {
+    if (!silentIfNone) {
+      toastr.info('No valid ```json lore entries found in that message.');
+    }
+    return false;
+  }
+
+  processingMessages.add(lockKey);
+  try {
+    const added = await addEntriesToLorebook(entries);
+    if (!added) {
+      return false;
+    }
+
+    if (getContextSafe().chat !== chat || chat[messageId] !== message) {
+      return false;
+    }
+
+    const cleanedText = stripRangesCleanly(message.mes, rangesToRemove);
+    message.mes = cleanedText;
+
+    if (
+      Array.isArray(message.swipes)
+      && Number.isInteger(message.swipe_id)
+      && message.swipe_id >= 0
+      && message.swipe_id < message.swipes.length
+    ) {
+      message.swipes[message.swipe_id] = cleanedText;
+    }
+
+    if (typeof message.extra?.display_text === 'string') {
+      const { rangesToRemove: displayRanges } = extractLoreBlocksFromText(message.extra.display_text);
+      if (displayRanges.length > 0) {
+        message.extra.display_text = stripRangesCleanly(message.extra.display_text, displayRanges);
+      }
+    }
+
+    if (typeof updateMessageBlock === 'function') {
+      updateMessageBlock(messageId, message);
+    }
+
+    await eventSource.emit(event_types.MESSAGE_EDITED, messageId);
+
+    if (typeof saveChatConditional === 'function') {
+      await saveChatConditional();
+    }
+
+    return true;
+  } finally {
+    processingMessages.delete(lockKey);
+  }
 }
 
 function refreshStatusUI() {
@@ -368,6 +579,13 @@ jQuery(async () => {
       saveSettingsDebounced();
     });
 
+  $('#jlp_auto_extract')
+    .prop('checked', settings.autoExtractFromMessages)
+    .on('change', function () {
+      settings.autoExtractFromMessages = $(this).prop('checked');
+      saveSettingsDebounced();
+    });
+
   $('#jlp_entry_state')
     .val(settings.entryState)
     .on('change', function () {
@@ -409,10 +627,25 @@ jQuery(async () => {
     $('#jlp_json_input').val('');
   });
 
+  $('#jlp_extract_last_btn').on('click', async () => {
+    const lastAiId = getLastAiMessageId();
+    await extractLoreFromMessage(lastAiId, { silentIfNone: false });
+  });
+
   addWandMenuButton();
   refreshStatusUI();
 
   eventSource.on(event_types.CHAT_CHANGED, () => {
     setTimeout(refreshStatusUI, 50);
+  });
+
+  eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, async (messageId, type) => {
+    if (!getSettings().autoExtractFromMessages) {
+      return;
+    }
+    if (type === 'first_message') {
+      return;
+    }
+    await extractLoreFromMessage(messageId, { silentIfNone: true });
   });
 });
