@@ -24,6 +24,7 @@ const CHAT_LORE_METADATA_KEY = 'world_info';
 const DEFAULT_SETTINGS = Object.freeze({
   autoCreateLorebook: true,
   autoExtractFromMessages: true,
+  hideAllMessages: false,
   lorebookNameTemplate: 'LTM - {{char}} - {{chat}}',
   entryState: 'vectorized',
 });
@@ -443,16 +444,22 @@ async function hideMessagesBeforeLastAi({ silent = false, save = true } = {}) {
     return 0;
   }
 
-  const lastAiId = getLastAiMessageId();
-  if (lastAiId < 0) {
-    if (!silent) {
-      toastr.warning('No valid AI message found.');
+  const hideAll = Boolean(getSettings().hideAllMessages);
+  let endIndex = chat.length;
+
+  if (!hideAll) {
+    const lastAiId = getLastAiMessageId();
+    if (lastAiId < 0) {
+      if (!silent) {
+        toastr.warning('No valid AI message found.');
+      }
+      return 0;
     }
-    return 0;
+    endIndex = lastAiId;
   }
 
   let hiddenCount = 0;
-  for (let i = 0; i < lastAiId; i += 1) {
+  for (let i = 0; i < endIndex; i += 1) {
     const msg = chat[i];
     if (!msg) {
       continue;
@@ -469,7 +476,11 @@ async function hideMessagesBeforeLastAi({ silent = false, save = true } = {}) {
 
   if (hiddenCount === 0) {
     if (!silent) {
-      toastr.info('No unhidden messages before the last AI message.');
+      toastr.info(
+        hideAll
+          ? 'All messages are already hidden.'
+          : 'No unhidden messages before the last AI message.',
+      );
     }
     return 0;
   }
@@ -478,7 +489,12 @@ async function hideMessagesBeforeLastAi({ silent = false, save = true } = {}) {
     await saveChatConditional();
   }
 
-  toastr.success(`Hid ${hiddenCount} ${hiddenCount === 1 ? 'message' : 'messages'} before the last AI message.`);
+  const noun = hiddenCount === 1 ? 'message' : 'messages';
+  toastr.success(
+    hideAll
+      ? `Hid ${hiddenCount} ${noun} (all messages).`
+      : `Hid ${hiddenCount} ${noun} before the last AI message.`,
+  );
   return hiddenCount;
 }
 
@@ -636,6 +652,29 @@ jQuery(async () => {
       settings.autoExtractFromMessages = $(this).prop('checked');
       saveSettingsDebounced();
     });
+
+  const updateHideButtonLabel = () => {
+    const $btn = $('#jlp_hide_before_last_ai_btn');
+    if (!$btn.length) {
+      return;
+    }
+    if (settings.hideAllMessages) {
+      $btn.attr('title', 'Hide all messages in the chat');
+      $btn.find('span').text('Hide All Messages');
+    } else {
+      $btn.attr('title', 'Hide every message before the last AI message');
+      $btn.find('span').text('Hide Before Last AI');
+    }
+  };
+
+  $('#jlp_hide_all')
+    .prop('checked', settings.hideAllMessages)
+    .on('change', function () {
+      settings.hideAllMessages = $(this).prop('checked');
+      saveSettingsDebounced();
+      updateHideButtonLabel();
+    });
+  updateHideButtonLabel();
 
   $('#jlp_entry_state')
     .val(settings.entryState)
