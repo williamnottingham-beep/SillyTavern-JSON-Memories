@@ -433,6 +433,55 @@ function getLastAiMessageId() {
   return -1;
 }
 
+async function hideMessagesBeforeLastAi({ silent = false, save = true } = {}) {
+  const context = getContextSafe();
+  const chat = context.chat;
+  if (!Array.isArray(chat) || chat.length === 0) {
+    if (!silent) {
+      toastr.warning('No active chat messages found.');
+    }
+    return 0;
+  }
+
+  const lastAiId = getLastAiMessageId();
+  if (lastAiId < 0) {
+    if (!silent) {
+      toastr.warning('No valid AI message found.');
+    }
+    return 0;
+  }
+
+  let hiddenCount = 0;
+  for (let i = 0; i < lastAiId; i += 1) {
+    const msg = chat[i];
+    if (!msg) {
+      continue;
+    }
+    if (!msg.is_system) {
+      msg.is_system = true;
+      hiddenCount += 1;
+    }
+    const $block = $(`.mes[mesid="${i}"]`);
+    if ($block.length) {
+      $block.attr('is_system', 'true');
+    }
+  }
+
+  if (hiddenCount === 0) {
+    if (!silent) {
+      toastr.info('No unhidden messages before the last AI message.');
+    }
+    return 0;
+  }
+
+  if (save && typeof saveChatConditional === 'function') {
+    await saveChatConditional();
+  }
+
+  toastr.success(`Hid ${hiddenCount} ${hiddenCount === 1 ? 'message' : 'messages'} before the last AI message.`);
+  return hiddenCount;
+}
+
 async function extractLoreFromMessage(messageId, { silentIfNone = false } = {}) {
   const context = getContextSafe();
   const chat = context.chat;
@@ -499,6 +548,8 @@ async function extractLoreFromMessage(messageId, { silentIfNone = false } = {}) 
     }
 
     await eventSource.emit(event_types.MESSAGE_EDITED, messageId);
+
+    await hideMessagesBeforeLastAi({ silent: true, save: false });
 
     if (typeof saveChatConditional === 'function') {
       await saveChatConditional();
@@ -632,6 +683,9 @@ jQuery(async () => {
     await extractLoreFromMessage(lastAiId, { silentIfNone: false });
   });
 
+  $('#jlp_hide_before_last_ai_btn').on('click', async () => {
+    await hideMessagesBeforeLastAi();
+  });
   addWandMenuButton();
   refreshStatusUI();
 
