@@ -22,6 +22,11 @@
           <span>Auto-create chat lorebook if none is bound</span>
         </label>
 
+        <label class="checkbox_label" for="jlp_auto_extract">
+          <input id="jlp_auto_extract" type="checkbox" />
+          <span>Auto-extract <code>```json</code> lore blocks from AI messages &amp; remove them from chat</span>
+        </label>
+
         <label for="jlp_name_template" class="jlp-field-label">
           Lorebook Naming Template
           <small class="jlp-hint">Placeholders: <code>{{char}}</code>, <code>{{user}}</code>, <code>{{chat}}</code></small>
@@ -66,6 +71,10 @@
           <button id="jlp_add_entry_btn" type="button" class="menu_button">
             <i class="fa-solid fa-plus"></i>
             <span>Add Lorebook Entry</span>
+          </button>
+          <button id="jlp_extract_last_btn" type="button" class="menu_button" title="Scan the latest AI message for ```json lore blocks, add them to the lorebook, and clean the message">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <span>Extract Last AI Message</span>
           </button>
           <button id="jlp_clear_input_btn" type="button" class="menu_button">
             <i class="fa-solid fa-eraser"></i>
